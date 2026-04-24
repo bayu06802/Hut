@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hutang Tracker + Telegram</title>
+    <style>
+        body { font-family: Arial; max-width: 500px; margin: 50px auto; padding: 20px; background: #f4f4f4; }
+        .card { background: white; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .sisa { font-size: 2em; font-weight: bold; color: #e67e22; text-align: center; }
+        .bayar { display: flex; gap: 10px; margin: 20px 0; }
+        .bayar input { flex: 1; padding: 10px; }
+        .bayar button, .reset { padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; }
+        .bayar button { background: #27ae60; color: white; }
+        .reset { background: #e74c3c; color: white; margin-top: 10px; width: 100%; }
+        .history { margin-top: 20px; }
+        .history li { background: #ecf0f1; margin: 5px 0; padding: 8px; border-radius: 5px; }
+        .lunas { color: green; font-weight: bold; text-align: center; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h2 style="text-align:center;">Hutang Rp2.000.000</h2>
+    <div class="sisa" id="sisaHutang">2.000.000</div>
+
+    <div class="bayar">
+        <input type="number" id="jumlahBayar" placeholder="Nominal bayar" step="1000">
+        <button id="btnBayar">Bayar</button>
+    </div>
+    <button id="btnReset" class="reset">Reset Hutang</button>
+
+    <div class="history">
+        <h4>Riwayat Pembayaran</h4>
+        <ul id="riwayat"></ul>
+    </div>
+    <div id="statusLunas"></div>
+</div>
+
+<script>
+    const hutangAwal = 2000000;
+    const BOT_TOKEN = "8261570930:AAH-CZ_21EBGQA7VV1mMi84XxsZV947BRNA";
+    const CHAT_ID = "8015997732";
+
+    let sisaHutang = hutangAwal;
+    let riwayat = [];
+
+    function formatRupiah(angka) {
+        return 'Rp' + angka.toLocaleString('id-ID');
+    }
+
+    async function kirimKeTelegram(pesan) {
+        const url = `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`;
+        try {
+            await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: CHAT_ID, text: pesan })
+            });
+        } catch (e) {
+            console.error("Gagal kirim ke Telegram:", e);
+        }
+    }
+
+    function simpanKeLocalStorage() {
+        localStorage.setItem('sisaHutang', sisaHutang);
+        localStorage.setItem('riwayat', JSON.stringify(riwayat));
+    }
+
+    function muatDariLocalStorage() {
+        const savedSisa = localStorage.getItem('sisaHutang');
+        const savedRiwayat = localStorage.getItem('riwayat');
+        if (savedSisa !== null) sisaHutang = parseInt(savedSisa);
+        if (savedRiwayat !== null) riwayat = JSON.parse(savedRiwayat);
+        tampilkanUI();
+    }
+
+    function tampilkanUI() {
+        document.getElementById('sisaHutang').innerText = formatRupiah(sisaHutang > 0 ? sisaHutang : 0);
+        const riwayatElem = document.getElementById('riwayat');
+        riwayatElem.innerHTML = '';
+        for (let i = riwayat.length-1; i >= 0; i--) {
+            const item = riwayat[i];
+            const li = document.createElement('li');
+            li.innerText = `${item.tanggal} - Bayar ${formatRupiah(item.jumlah)} | Sisa: ${formatRupiah(item.sisa)}`;
+            riwayatElem.appendChild(li);
+        }
+        const statusElem = document.getElementById('statusLunas');
+        if (sisaHutang <= 0) {
+            statusElem.innerHTML = '<div class="lunas">✅ HUTANG LUNAS!</div>';
+            document.getElementById('sisaHutang').innerText = formatRupiah(0);
+        } else {
+            statusElem.innerHTML = '';
+        }
+        simpanKeLocalStorage();
+    }
+
+    async function bayar(jumlah) {
+        if (jumlah <= 0) return alert('Nominal harus > 0');
+        if (sisaHutang <= 0) return alert('Hutang sudah lunas');
+        if (jumlah > sisaHutang) return alert(`Melebihi sisa hutang: ${formatRupiah(sisaHutang)}`);
+
+        sisaHutang -= jumlah;
+        const tanggal = new Date().toLocaleString('id-ID');
+        riwayat.push({ tanggal, jumlah, sisa: sisaHutang });
+        tampilkanUI();
+
+        const pesan = `💸 *PEMBAYARAN HUTANG* 💸\n\nBayar: ${formatRupiah(jumlah)}\nSisa: ${formatRupiah(sisaHutang)}\nWaktu: ${tanggal}`;
+        await kirimKeTelegram(pesan);
+
+        if (sisaHutang === 0) {
+            await kirimKeTelegram("🎉 *SELAMAT! HUTANG SUDAH LUNAS!* 🎉");
+            alert('Hutang lunas!');
+        } else {
+            alert(`Berhasil bayar ${formatRupiah(jumlah)}. Sisa: ${formatRupiah(sisaHutang)}`);
+        }
+    }
+
+    async function resetHutang() {
+        if (!confirm('Reset hutang ke Rp2.000.000 dan hapus riwayat?')) return;
+        sisaHutang = hutangAwal;
+        riwayat = [];
+        tampilkanUI();
+        const pesan = `🔄 *RESET HUTANG* 🔄\nHutang dikembalikan ke ${formatRupiah(hutangAwal)}`;
+        await kirimKeTelegram(pesan);
+        alert('Hutang direset ke Rp2.000.000');
+    }
+
+    document.getElementById('btnBayar').addEventListener('click', () => {
+        const input = document.getElementById('jumlahBayar');
+        let jumlah = parseInt(input.value);
+        if (isNaN(jumlah)) jumlah = 0;
+        bayar(jumlah);
+        input.value = '';
+    });
+    document.getElementById('btnReset').addEventListener('click', resetHutang);
+
+    muatDariLocalStorage();
+</script>
+</body>
+</html>
